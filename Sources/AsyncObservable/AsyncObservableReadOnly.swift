@@ -20,7 +20,7 @@ public protocol AsyncObservableReadOnly<T>: Sendable {
 
   /// The current value managed by this instance.
   var raw: T { get }
-  /// The same as `raw`, I can't decide on the API.
+  /// A synchronous snapshot of the current value, also available as `raw`.
   var current: T { get }
 }
 
@@ -44,6 +44,6 @@ public protocol AsyncObservableUnwrappedStreamReadOnly<T>: Sendable {
 
   /// The current value managed by this instance.
   var raw: T? { get }
-  /// The same as `raw`, I can't decide on the API.
+  /// A synchronous snapshot of the current value, also available as `raw`.
   var current: T? { get }
 }

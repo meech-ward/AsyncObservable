@@ -202,10 +202,28 @@ struct AsyncObservableStreamTests {
     #expect(observable.continuations.count == 0)
 
     stream2 = getStream()
-    observable.update(10)
-    getStream()
-    #expect(observable.continuations.count == 2)
-    observable.update(10)
-    #expect(observable.continuations.count == 1)
+    withExtendedLifetime(stream2) {
+      getStream()
+      #expect(observable.continuations.count == 1)
+    }
+  }
+
+  @Test("Discarding an unused stream releases its replay even without another notification")
+  @available(iOS 17.0, macOS 14.0, tvOS 17.0, watchOS 10.0, *)
+  func unusedReplay() {
+    final class Payload: Sendable {}
+    let source = AsyncObservable(Payload())
+    let filtered = AsyncObservableUnwrapped<Payload>(Payload())
+    let replayAlive = { [weak value = source.current] in value != nil }
+    let filteredReplayAlive = { [weak value = filtered.current] in value != nil }
+
+    _ = source.stream
+    _ = filtered.stream
+    source.update(Payload(), notifyObservers: false)
+    filtered.update(nil)
+    withExtendedLifetime((source, filtered)) {
+      #expect(!replayAlive())
+      #expect(!filteredReplayAlive())
+    }
   }
 }

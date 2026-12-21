@@ -85,12 +85,12 @@ open class AsyncObservableUnwrapped<T: Sendable>: AsyncObservableBase<T?>, Async
       }
     return StreamOf<T>(
       bufferingPolicy: bufferingPolicy,
-      onTermination: { [weak self] in
-        guard let self else { return }
-        self.setContinuation(id: id, continuation: nil)
-      },
       builder: { [weak self] continuation in
         guard let self else { return }
+        // A stream can be discarded before its first iterator exists.
+        continuation.onTermination = { [weak self] _ in
+          self?.setContinuation(id: id, continuation: nil)
+        }
         self.synchronized {
           self.setContinuation(id: id, continuation: continuation)
           if let raw = self.raw {

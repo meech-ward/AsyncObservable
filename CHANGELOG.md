@@ -4,6 +4,7 @@ All notable changes to AsyncObservable will be documented in this file.
 
 ## 1.0.0
 
+- Release a discarded stream and its buffered values even if no iterator was created and no later update arrives.
 - Serialize transforms, mutations, stream registration and publication in commit order. A transform runs once and can reenter the same source.
 - Preserve the newest UI edit and release the owner even when the projection survives.
 - Release the state queue before encoding and writing defaults. A defaults observer on another queue can now read and update the same source. Overlapping writes keep the latest pending save or removal.

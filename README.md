@@ -10,7 +10,7 @@ In Xcode, add [AsyncObservable](https://github.com/meech-ward/AsyncObservable.gi
 
 The manifest declares Swift tools 5.9. Observable state uses Observation and requires macOS 14, iOS 17, tvOS 17 or watchOS 10 on those platforms. The tests use Swift Testing. Run `swift test -c release -j 2` in a source checkout with a toolchain that provides it.
 
-The tools version controls how SwiftPM reads the manifest. We validated this release with Apple Swift 6.4. Separate Linux clients exercised both products with Swift 5.9.2 and 6.0.3. The oldest Apple compilers and OS versions remain unverified.
+The tools version controls how SwiftPM reads the manifest. We tested with Apple Swift 6.3.3 and 6.4. Separate Linux clients exercised both products with Swift 5.9.2 and 6.0.3. The oldest Apple compilers and OS versions remain unverified.
 
 ## Read, change and subscribe
 
