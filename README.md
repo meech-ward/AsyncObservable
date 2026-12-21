@@ -1,5 +1,7 @@
 # AsyncObservable 1.x
 
+**Release candidate** · The versioned installation instructions below apply after 1.0.0 ships. To evaluate this branch now, clone it and use the local package.
+
 Read a current value, follow updates with an async sequence or display the same state in SwiftUI. This line continues the 0.4.1 API and JSON storage format. [Changes since 0.4.1](CHANGELOG.md).
 
 ## Install
