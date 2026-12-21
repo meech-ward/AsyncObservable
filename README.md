@@ -1,5 +1,7 @@
 # AsyncObservable and AsyncEvents
 
+**Release candidate** · The versioned installation instructions below apply after 2.0.0 ships. To evaluate this branch now, clone it and use the local package.
+
 **2.0** · If you use 0.4.1 or 1.x, [check the stream and storage changes](MIGRATION.md) first.
 
 Two independent Swift 6.4 products. Use AsyncObservable to share what is true now. Use [AsyncEvents](Events.md) to deliver individual occurrences to independent listeners. Use an ordinary return value for the outcome of a command.
