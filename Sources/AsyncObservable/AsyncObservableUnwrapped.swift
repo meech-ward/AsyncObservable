@@ -37,7 +37,7 @@ open class AsyncObservableUnwrapped<T: Sendable>: AsyncObservableBase<T?>, Async
   /// - Parameter value: The new optional value. Continuations are only updated if non-nil.
   override open func updateNotifiers(_ value: T?) {
     if let value {
-      continuationsQueue.sync {
+      synchronized {
         var terminations: [UUID] = []
 
         for (id, continuation) in self.unwrappedContinuations {
@@ -59,7 +59,7 @@ open class AsyncObservableUnwrapped<T: Sendable>: AsyncObservableBase<T?>, Async
   ///   - id: The unique identifier for the continuation
   ///   - continuation: The continuation to store or nil to remove an existing one
   private func setContinuation(id: UUID, continuation: AsyncStream<T>.Continuation?) {
-    continuationsQueue.sync {
+    synchronized {
       if let continuation {
         self.unwrappedContinuations[id] = continuation
       }
@@ -91,9 +91,11 @@ open class AsyncObservableUnwrapped<T: Sendable>: AsyncObservableBase<T?>, Async
       },
       builder: { [weak self] continuation in
         guard let self else { return }
-        self.setContinuation(id: id, continuation: continuation)
-        if let raw = self.raw {
-          continuation.yield(raw)
+        self.synchronized {
+          self.setContinuation(id: id, continuation: continuation)
+          if let raw = self.raw {
+            continuation.yield(raw)
+          }
         }
       }
     )

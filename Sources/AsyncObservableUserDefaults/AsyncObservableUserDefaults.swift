@@ -65,13 +65,51 @@ public class AsyncObservableUserDefaults<T: Sendable & Codable>: AsyncObservable
   /// - Parameter value: The new value to set in the observable state and persist
   override open func updateNotifiers(_ value: T) {
     super.updateNotifiers(value)
-    save(value, forKey: key)
+    persist(.save(value))
   }
 
   /// Removes the stored value from UserDefaults.
   /// This does not affect the current in-memory value.
   public func remove() {
-    userDefaults.removeObject(forKey: key)
+    persist(.remove)
+  }
+
+  private enum Write {
+    case save(T)
+    case remove
+  }
+
+  // These two fields belong to the observable's serial state queue.
+  private var pending: Write?
+  private var saving = false
+
+  private func persist(_ write: Write) {
+    let shouldStart = synchronized {
+      pending = write
+      guard !saving else { return false }
+      saving = true
+      return true
+    }
+    guard shouldStart else { return }
+
+    // UserDefaults can synchronously call observers on another queue. Let
+    // those observers read or write without waiting for this writer.
+    afterCurrentCommit { [self] in
+      while let next = nextWrite() {
+        switch next {
+        case .save(let value): save(value, forKey: key)
+        case .remove: userDefaults.removeObject(forKey: key)
+        }
+      }
+    }
+  }
+
+  private func nextWrite() -> Write? {
+    synchronized {
+      defer { pending = nil }
+      if pending == nil { saving = false }
+      return pending
+    }
   }
 
   /// Saves the given object to UserDefaults using JSON encoding.

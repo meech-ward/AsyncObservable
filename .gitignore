@@ -9,3 +9,5 @@ DerivedData/
 
 *.doccarchive
 swift-docs
+/.swiftpm/
+/Package.resolved

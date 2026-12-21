@@ -11,7 +11,7 @@ Explore practical use cases for AsyncObservable in your Swift applications.
 One common use case is tracking the state of network requests:
 
 ```swift
-enum RequestState<T> {
+enum RequestState<T: Sendable>: Sendable {
     case idle
     case loading
     case success(T)
@@ -22,12 +22,12 @@ actor NetworkService {
     let requestState = AsyncObservable<RequestState<Data>>(.idle)
     
     func fetchData() async throws {
-        await requestState.update(.loading)
+        requestState.update(.loading)
         do {
             let data = try await performNetworkRequest()
-            await requestState.update(.success(data))
+            requestState.update(.success(data))
         } catch {
-            await requestState.update(.failure(error))
+            requestState.update(.failure(error))
         }
     }
 }
@@ -63,7 +63,7 @@ actor DataProcessor {
     func processItems(_ items: [Item]) async {
         for (index, item) in items.enumerated() {
             await process(item)
-            await progress.update(Double(index + 1) / Double(items.count))
+            progress.update(Double(index + 1) / Double(items.count))
         }
     }
 }
@@ -84,22 +84,22 @@ Managing user authentication state across your app:
 
 ```swift
 class AuthManager {
-    private let _currentUser = AsyncObservable<User?>(nil)
-    var currentUser: AsyncObservableReadOnly<User?> { _currentUser }
+    private let _currentUser = AsyncObservableUnwrapped<User>(nil)
+    var currentUser: some AsyncObservableUnwrappedStreamReadOnly<User> { _currentUser }
     
-    // Use unwrappedStream to only react when user is logged in
-    var loggedInUserStream: some AsyncSequence<User> {
-        _currentUser.unwrappedStream() // Uses AsyncObservable/unwrappedStream()
+    // This includes a cached user if one exists at subscription time.
+    var loggedInUserStream: StreamOf<User> {
+        _currentUser.stream
     }
     
     func login(username: String, password: String) async throws {
         // Authenticate and update state
         let user = try await performLogin(username, password)
-        await _currentUser.update(user)
+        _currentUser.update(user)
     }
     
     func logout() async {
-        await _currentUser.update(nil)
+        _currentUser.update(nil)
     }
 }
 
@@ -118,7 +118,7 @@ Manage application settings that need to be accessed from multiple places:
 
 ```swift
 // Create a persistent settings observable
-let appSettings = AsyncObservableUserDefaults("app.settings", initialValue: AppSettings.default)
+let appSettings = AsyncObservableUserDefaults(key: "app.settings", initialValue: AppSettings.default)
 
 // Access from anywhere
 if appSettings.current.isDebugModeEnabled {
@@ -142,9 +142,7 @@ struct SettingsView: View {
             Toggle("Dark Mode", isOn: Binding(
                 get: { settings.observable.darkMode },
                 set: { newValue in
-                    var updated = settings.current
-                    updated.darkMode = newValue
-                    settings.update(updated)
+                    settings.mutate { $0.darkMode = newValue }
                 }
             ))
             // Other settings...

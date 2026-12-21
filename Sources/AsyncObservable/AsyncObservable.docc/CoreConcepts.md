@@ -11,15 +11,17 @@ Learn about the fundamental concepts in AsyncObservable.
 Every ``AsyncObservable`` instance is internally synchronized, ensuring thread-safe access to the underlying value from any context, including different actors or dispatch queues.
 
 ```swift
+enum State: Sendable { case idle, processing }
+
 actor DataManager {
-    let state = AsyncObservable(State.idle)
+    nonisolated let state = AsyncObservable(State.idle)
     
-    func process() async {
-        await state.update(.processing) // Safe to call from within actor
+    func process() {
+        state.update(.processing) // Safe to call from within actor
     }
 }
 
-// Safe to access from outside the actor
+let dataManager = DataManager()
 Task {
     for await state in dataManager.state.stream {
         // Handle state changes
@@ -54,7 +56,7 @@ class UserManager {
     private let _currentUser = AsyncObservable<User?>(nil)
     
     // Public read-only property
-    var currentUser: AsyncObservableReadOnly<User?> { _currentUser }
+    var currentUser: some AsyncObservableReadOnly<User?> { _currentUser }
     
     func login(user: User) {
         _currentUser.update(user)
@@ -67,7 +69,7 @@ class UserManager {
 You can control how values are buffered in the async stream with the `bufferingPolicy` parameter:
 
 ```swift
-// Default: Unbounded - keeps all values
+// Each reader buffers from registration onward.
 let fullHistory = AsyncObservable(0)
 
 // Only buffer the most recent value
@@ -80,5 +82,5 @@ AsyncObservable uses a dispatch queue for synchronization. By default, it create
 
 ```swift
 let customQueue = DispatchQueue(label: "com.example.asyncobservable")
-let observable = AsyncObservable(0, dispatchQueue: customQueue)
+let observable = AsyncObservable(0, serialQueue: customQueue)
 ```

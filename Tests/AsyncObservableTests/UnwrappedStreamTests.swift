@@ -19,7 +19,6 @@ struct AsyncObservableUnwrappedTests {
     let task = Task {
       for await value in stream {
         sum += value
-        #expect(value != nil)
       }
     }
 

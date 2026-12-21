@@ -6,7 +6,7 @@ import Testing
 @Suite("AsyncObservableUserDefaults Tests")
 struct AsyncObservableUserDefaultsTests {
 
-  let userDefaults = UserDefaults(suiteName: "testSuite")!
+  let userDefaults = UserDefaults(suiteName: "compat-\(UUID().uuidString)")!
 
   @Test("Should persist values to UserDefaults when updated")
   @available(iOS 17.0, macOS 14.0, tvOS 17.0, watchOS 10.0, *)

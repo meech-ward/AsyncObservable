@@ -12,9 +12,10 @@ Every ``AsyncObservable`` instance provides a ``AsyncObservable/stream`` propert
 
 ```swift
 let counter = AsyncObservable(0)
+let updates = counter.stream
 
 Task {
-    for await value in counter.stream {
+    for await value in updates {
         print("Counter: \(value)")
     }
 }
@@ -24,43 +25,22 @@ counter.update(1) // Prints "Counter: 1"
 counter.update(2) // Prints "Counter: 2"
 ```
 
-The stream immediately emits the current value when you start iterating, and then emits new values whenever the observable is updated.
+The stream registers when you access it. Each reader gets the current value followed by published updates, subject to its buffering policy.
 
 ## Stream Lifecycle
 
-Streams are finalized as soon as you break out of the iteration loop, and cannot be reused:
-
-```swift
-let counter = AsyncObservable(0)
-let stream = counter.stream
-
-Task {
-    for await value in stream {
-        print(value) // Prints "0"
-        break // Finalizes the stream
-    }
-    
-    // ❌ Don't do this - the stream is already finalized
-    for await value in stream {
-        // This will never execute
-    }
-    
-    // ✅ Do this instead - create a new stream
-    for await value in counter.stream {
-        // This works fine
-    }
-}
-```
+Create a new stream for each reader. Leaving the loop releases its iterator when the last copy goes away. A buffered stream may still have queued values. Cancel the task when its owner finishes. Releasing the source alone does not guarantee that a waiting reader wakes.
 
 ## Stream Cancellation
 
-A stream will automatically stop when the task it's running in is cancelled:
+Cancelling the task can still leave buffered values to process. Check cancellation before side effects.
 
 ```swift
 let counter = AsyncObservable(0)
 let task = Task {
     for await value in counter.stream {
-        print(value) // Will only print values until the task is cancelled
+        guard !Task.isCancelled else { return }
+        print(value)
     }
 }
 

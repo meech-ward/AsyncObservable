@@ -8,13 +8,13 @@ AsyncObservable provides a specialized implementation called `AsyncObservableUse
 
 ## Basic Usage
 
-`AsyncObservableUserDefaults` works just like ``AsyncObservable``, but it automatically saves values to UserDefaults whenever they change:
+`AsyncObservableUserDefaults` works just like ``AsyncObservable``, but it saves JSON data to UserDefaults when encoding succeeds and notifications are enabled:
 
 ```swift
 import AsyncObservableUserDefaults
 
 // Create a persisted observable with a key and initial value
-let settings = AsyncObservableUserDefaults("app.settings", initialValue: AppSettings.default)
+let settings = AsyncObservableUserDefaults(key: "app.settings", initialValue: AppSettings.default)
 
 // Read the current value (loads from UserDefaults)
 let currentSettings = settings.current
@@ -32,21 +32,21 @@ Task {
 
 ## Supported Types
 
-`AsyncObservableUserDefaults` can store any type that conforms to `Codable`:
+`AsyncObservableUserDefaults` accepts `Sendable` values that conform to `Codable`:
 
 - Basic types: String, Int, Double, Bool
 - Collections: Array, Dictionary, Set (of Codable types)
 - Custom types that conform to Codable
 
 ```swift
-struct UserPreferences: Codable {
+struct UserPreferences: Codable, Sendable {
     var darkMode: Bool
     var fontSize: Int
     var accentColor: String
 }
 
 let preferences = AsyncObservableUserDefaults(
-    "user.preferences", 
+    key: "user.preferences", 
     initialValue: UserPreferences(darkMode: false, fontSize: 14, accentColor: "blue")
 )
 ```
@@ -58,7 +58,7 @@ By default, `AsyncObservableUserDefaults` uses `UserDefaults.standard`, but you 
 ```swift
 let appGroupDefaults = UserDefaults(suiteName: "group.com.example.app")!
 let sharedData = AsyncObservableUserDefaults(
-    "shared.data",
+    key: "shared.data",
     initialValue: SharedData.empty,
     userDefaults: appGroupDefaults
 )
@@ -66,10 +66,10 @@ let sharedData = AsyncObservableUserDefaults(
 
 ## Handling Default Values
 
-If the key doesn't exist in UserDefaults, the initialValue is used and then stored:
+A missing key uses the initial value. To store it immediately, pass `saveImmediately: true`.
 
 ```swift
 // If "tutorial.completed" doesn't exist in UserDefaults,
 // it will be initialized with false and then stored
-let tutorialCompleted = AsyncObservableUserDefaults("tutorial.completed", initialValue: false)
+let tutorialCompleted = AsyncObservableUserDefaults(key: "tutorial.completed", initialValue: false, saveImmediately: true)
 ```

@@ -2,6 +2,13 @@
 
 All notable changes to AsyncObservable will be documented in this file.
 
+## 1.0.0
+
+- Serialize transforms, mutations, stream registration and publication in commit order. A transform runs once and can reenter the same source.
+- Preserve the newest UI edit and release the owner even when the projection survives.
+- Release the state queue before encoding and writing defaults. A defaults observer on another queue can now read and update the same source. Overlapping writes keep the latest pending save or removal.
+- Preserve registration-time replay, duplicate values, unwrapped filtering, opt-out flags and defaults encoding. See [the migration notes](README.md#write-concurrently) for callback and locking constraints.
+
 ## [0.4.1] - 2025-03-09
 
 ### Added
@@ -21,7 +28,7 @@ value.stream // Data
 
 ### Removed
 - Removed unwrappedStream() method from AsyncObservable.
-- 
+
 ### Changed
 - I changed the API again because raw feels wrong. Now its `property.current`
 
@@ -58,8 +65,3 @@ value.stream // Data
 ### Added
 - Initial commit
 - Basic project structure
-
-[Unreleased]: https://github.com/username/AsyncObservable/compare/v0.2.1...HEAD
-[0.2.1]: https://github.com/username/AsyncObservable/compare/v0.2.0...v0.2.1
-[0.2.0]: https://github.com/username/AsyncObservable/compare/v0.0.1...v0.2.0
-[0.0.1]: https://github.com/username/AsyncObservable/releases/tag/v0.0.1 

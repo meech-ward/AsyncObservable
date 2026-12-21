@@ -6,11 +6,11 @@
 
 ### Swift Package Manager
 
-Add AsyncObservable to your `Package.swift`:
+Add the versioned dependency in your package manifest.
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/meech-ward/AsyncObservable.git", from: "0.4.0")
+    .package(url: "https://github.com/meech-ward/AsyncObservable.git", from: "1.0.0")
 ]
 ```
 
@@ -24,7 +24,7 @@ targets: [
 ]
 ```
 
-Or add it directly in Xcode via File → Add Packages...
+In Xcode, add the same repository URL and choose 1.0.0 up to the next major version.
 
 ### Import
 
@@ -64,7 +64,7 @@ Or update using a transform function:
 counter.update { $0 + 1 } // Uses AsyncObservable/update(_:)
 ```
 
-For collection types, you can mutate them in place:
+For collections, mutate a working copy and commit the result in one serialized operation.
 
 ```swift
 let values = AsyncObservable([1, 2, 3])

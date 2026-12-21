@@ -18,9 +18,10 @@ let userData = AsyncObservableUnwrapped<User>(nil)
 userData.current // nil
 userData.observable // nil (SwiftUI compatible property)
 
-// The stream automatically filters out nil values
+// Register before starting the task so the next update is buffered.
+let users = userData.stream
 Task {
-    for await user in userData.stream {
+    for await user in users {
         // Here, user is of type User (not User?), so no unwrapping needed
         print("User logged in: \(user.name)")
     }

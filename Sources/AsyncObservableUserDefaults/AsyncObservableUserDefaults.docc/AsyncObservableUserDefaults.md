@@ -10,7 +10,7 @@ AsyncObservableUserDefaults extends the functionality of AsyncObservable by prov
 import AsyncObservableUserDefaults
 
 // Create a persisted observable with a key and initial value
-let settings = AsyncObservableUserDefaults("app.settings", initialValue: AppSettings.default)
+let settings = AsyncObservableUserDefaults(key: "app.settings", initialValue: AppSettings.default)
 
 // Read the current value (loads from UserDefaults)
 let currentSettings = settings.current

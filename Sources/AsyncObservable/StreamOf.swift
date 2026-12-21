@@ -1,13 +1,38 @@
+//  Copyright (c) 2021 Alamofire Software Foundation (http://alamofire.org/)
+//
+//  Permission is hereby granted, free of charge, to any person obtaining a copy
+//  of this software and associated documentation files (the "Software"), to deal
+//  in the Software without restriction, including without limitation the rights
+//  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+//  copies of the Software, and to permit persons to whom the Software is
+//  furnished to do so, subject to the following conditions:
+//
+//  The above copyright notice and this permission notice shall be included in
+//  all copies or substantial portions of the Software.
+//
+//  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+//  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+//  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+//  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+//  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+//  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+//  THE SOFTWARE.
+//
+
 /// An asynchronous sequence generated from an underlying `AsyncStream`.
 /// Taken from Alamofire https://github.com/Alamofire/Alamofire/blob/2e7a741fc2af29bd833eddd45ee8c461987ff250/Source/Features/Concurrency.swift#L905
 /// Modified slightly
-/// This allows the async sequence to stop when the task is cancelled and removes the need for a if Task.isCancelled check inside every loop
-#if swift(>=6.0)
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
-extension AsyncStream<Any>.Continuation.BufferingPolicy: @unchecked @retroactive Sendable {}
-#else
-@available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
-extension AsyncStream<Any>.Continuation.BufferingPolicy: @unchecked Sendable {}
+/// Cancellation can still drain buffered values. Check cancellation before side effects.
+#if compiler(<6.4)
+  #if compiler(>=6.0)
+    // Preserve the legacy public conformance on older compilers. Swift 6.4 supplies it.
+    // swift-format-ignore: AvoidRetroactiveConformances
+    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
+    extension AsyncStream<Any>.Continuation.BufferingPolicy: @unchecked @retroactive Sendable {}
+  #else
+    @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
+    extension AsyncStream<Any>.Continuation.BufferingPolicy: @unchecked Sendable {}
+  #endif
 #endif
 
 @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
@@ -16,7 +41,17 @@ public struct StreamOf<Element>: AsyncSequence, Sendable where Element: Sendable
   public typealias BufferingPolicy = AsyncStream<Element>.Continuation.BufferingPolicy
   public typealias Continuation = AsyncStream<Element>.Continuation
 
-  private let bufferingPolicy: BufferingPolicy
+  #if compiler(<6.0)
+    // Swift 5.9 cannot check a generic policy. Its cases carry only immutable Int limits.
+    // Keep this assertion private so clients gain no additional conformances.
+    private struct StoredPolicy: @unchecked Sendable {
+      let value: BufferingPolicy
+    }
+    private let storedPolicy: StoredPolicy
+    private var bufferingPolicy: BufferingPolicy { storedPolicy.value }
+  #else
+    private let bufferingPolicy: BufferingPolicy
+  #endif
   private let onTermination: (@Sendable () -> Void)?
   private let builder: @Sendable (Continuation) -> Void
   private var continuation: AsyncStream<Element>.Continuation?
@@ -28,7 +63,11 @@ public struct StreamOf<Element>: AsyncSequence, Sendable where Element: Sendable
     onTermination: (@Sendable () -> Void)? = nil,
     builder: @escaping @Sendable (Continuation) -> Void
   ) {
-    self.bufferingPolicy = bufferingPolicy
+    #if compiler(<6.0)
+      storedPolicy = StoredPolicy(value: bufferingPolicy)
+    #else
+      self.bufferingPolicy = bufferingPolicy
+    #endif
     self.onTermination = onTermination
     self.builder = builder
     if buildStreamImmediately {

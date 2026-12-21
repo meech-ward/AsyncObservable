@@ -1,222 +1,181 @@
 import Dispatch
 import Foundation
+import Observation
 
-#if canImport(Observation)
-  import Observation
-#endif
-
-/// A thread-safe state management system that provides both async stream-based observation
-/// and SwiftUI/UIKit compatible state observation through the Swift observation framework.
-///
-/// `AsyncObservable` combines actor isolation for thread safety with MainActor-bound observable
-/// state for UI updates. It allows multiple observation patterns:
-/// - Async stream subscription for value updates
-/// - Direct observable state binding for SwiftUI/UIKit
-/// - Value mutation with callbacks
-///
-/// Example usage:
-/// ```swift
-/// // Create a manager
-/// let manager = AsyncObservable(0)
-///
-/// // Observe via async stream
-/// for await value in await manager.stream() {
-///     print("New value:", value)
-/// }
-///
-/// // Bind to SwiftUI
-/// struct ContentView: View {
-///     var manager: AsyncObservable<Int>
-///
-///     var body: some View {
-///         Text("\(manager.observable.value)")
-///     }
-/// }
-///
-/// // Update value directly
-/// await manager.update(42)
-///
-/// // Update with transform
-/// await manager.update { currentValue in
-///     return currentValue + 1
-/// }
-///
-/// // Mutate in place
-/// await manager.mutate { value in
-///     value += 1
-/// }
-/// ```
+/// A synchronously readable value with stream and main-actor observation support.
+/// Use a dedicated serial queue and keep transforms and subclass hooks short.
+/// A transform can read this observable. Its return value commits last if it
+/// explicitly performs a nested write. Avoid waiting for another queue or task.
 @available(iOS 17.0, macOS 14.0, tvOS 17.0, watchOS 10.0, *)
 open class AsyncObservableBase<T: Sendable>: @unchecked Sendable {
-  /// An Observable class that wraps the managed value for SwiftUI/UIKit integration.
-  /// This class is bound to the MainActor to ensure all UI updates happen on the main thread.
-  @Observable
-  @MainActor
-  public class State {
-    /// The current value, only settable internally but observable externally
-    public var value: T {
-      didSet {
-        didSetValue(value)
+  // The state object can outlive its owner. Retain only the storage it needs.
+  fileprivate final class Storage {
+    private let queue: DispatchQueue
+    private let key = DispatchSpecificKey<Bool>()
+    private var committing = false
+    private var afterCommit: (@Sendable () -> Void)?
+    var current: T
+    // An outer nil means the lazy UI projection has never been initialized.
+    var displayed: T?
+    weak var state: State?
+
+    init(_ initial: T, queue: DispatchQueue) {
+      current = initial
+      self.queue = queue
+      queue.setSpecific(key: key, value: true)
+    }
+
+    deinit {
+      queue.setSpecific(key: key, value: nil)
+    }
+
+    // Nested transforms and UI edits share the outermost commit. Run a
+    // scheduled persistence drain only after giving up the state queue.
+    func commit(_ body: () -> Void) {
+      if DispatchQueue.getSpecific(key: key) == true {
+        body()
+        return
+      }
+      let work = queue.sync {
+        committing = true
+        body()
+        committing = false
+        defer { afterCommit = nil }
+        return afterCommit
+      }
+      work?()
+    }
+
+    func afterCurrentCommit(_ work: @escaping @Sendable () -> Void) {
+      commit {
+        if committing {
+          afterCommit = work
+        }
+        else {
+          // A client called update from its own supplied serial queue.
+          DispatchQueue.global().async(execute: work)
+        }
       }
     }
 
-    private var didSetValue: (T) -> Void
-
-    init(value: T, didSetValue: @escaping (T) -> Void) {
-      self.value = value
-      self.didSetValue = didSetValue
+    func sync<R>(_ body: () -> R) -> R {
+      if DispatchQueue.getSpecific(key: key) == true { return body() }
+      return queue.sync(execute: body)
     }
   }
 
-  /// The observable state object for SwiftUI/UIKit integration.
-  /// This property is accessed on the MainActor to ensure thread-safe UI updates.
+  /// A writable projection. Edits commit to the source and notify its readers.
+  @Observable
   @MainActor
-  public lazy var observableState: State = {
-    let observableState = State(value: raw, didSetValue: didUpdateFromObservable)
-    return observableState
-  }()
+  public class State {
+    @ObservationIgnored private weak var owner: AsyncObservableBase?
+    private let storage: Storage
 
-  /// The current value accessible from the MainActor.
-  /// This is a convenience property that provides direct access to the observable value.
+    fileprivate init(owner: AsyncObservableBase) {
+      self.owner = owner
+      storage = owner.storage
+      storage.sync {
+        if storage.displayed == nil { storage.displayed = .some(storage.current) }
+        storage.state = self
+      }
+    }
+
+    public var value: T {
+      get {
+        access(keyPath: \.value)
+        return storage.sync { storage.displayed ?? storage.current }
+      }
+      set {
+        withMutation(keyPath: \.value) {
+          let source = owner
+          storage.commit {
+            storage.displayed = .some(newValue)
+            source?.update(newValue, updateObservable: false)
+          }
+        }
+      }
+    }
+
+    fileprivate func invalidate() {
+      withMutation(keyPath: \.value) {}
+    }
+  }
+
   @MainActor
-  public var observable: T {
-    observableState.value
-  }
+  public lazy var observableState = State(owner: self)
 
-  /// Storage for active stream continuations, keyed by UUID to allow multiple observers
-  internal let continuationsQueue = DispatchQueue(label: "AsyncObservableContinuations")
+  @MainActor
+  public var observable: T { observableState.value }
 
-  /// The current value managed by this instance.
-  /// Updates to this value are automatically propagated to all observers.
-  private var _raw: T
-  public private(set) var raw: T {
-    get {
-      serialQueue.sync { _raw }
-    }
-    set {
-      serialQueue.sync { _raw = newValue }
-    }
-  }
-  public var current: T { raw }
-  private var _shouldUpdateFromObservable = true
-  private var _shouldUpdateObservable = true
-  private var shouldUpdateFromObservable: Bool {
-    get {
-      serialQueue.sync { _shouldUpdateFromObservable }
-    }
-    set {
-      serialQueue.sync { _shouldUpdateFromObservable = newValue }
-    }
-  }
-  private var shouldUpdateObservable: Bool {
-    get {
-      serialQueue.sync { _shouldUpdateObservable }
-    }
-    set {
-      serialQueue.sync { _shouldUpdateObservable = newValue }
-    }
-  }
-
-  let serialQueue: DispatchQueue
-
+  private let storage: Storage
   let bufferingPolicy: AsyncStream<T>.Continuation.BufferingPolicy
 
-  /// Updates the observable value on the main thread.
-  /// This method is called internally when the underlying value changes.
-  ///
-  /// - Parameter value: The new value to set in the observable state
+  public var raw: T { storage.sync { storage.current } }
+  public var current: T { raw }
+
+  // Registration, seeding, and publication share the commit order.
+  package final func afterCurrentCommit(_ work: @escaping @Sendable () -> Void) {
+    storage.afterCurrentCommit(work)
+  }
+
+  package final func synchronized<R>(_ body: () -> R) -> R {
+    storage.sync(body)
+  }
+
+  /// Change the projected value immediately. Only invalidation crosses to
+  /// the main actor. An older queued notification can never undo an edit.
   open func updateObservableValue(_ value: T) {
-    if !shouldUpdateObservable {
-      return
-    }
-    DispatchQueue.main.async {
-      self.shouldUpdateFromObservable = false
-      self.observableState.value = value
-      self.shouldUpdateFromObservable = true
+    storage.sync {
+      storage.displayed = .some(value)
+      guard let state = storage.state else { return }
+      DispatchQueue.main.async { [weak state] in state?.invalidate() }
     }
   }
 
-  @MainActor
-  private func didUpdateFromObservable(_ value: T) {
-    if shouldUpdateFromObservable {
-      shouldUpdateObservable = false
-      update(value)
-      shouldUpdateObservable = true
-    }
-  }
-
-  /// Creates a new state manager with the given initial value.
-  /// This initializer can be called from any context
-  ///
-  /// - Parameters:
-  ///   - initialValue: The initial value to manage
-  ///   - bufferingPolicy: The buffering policy for async streams (default: .unbounded)
-  ///   - serialQueue: The dispatch queue used for synchronization (default: new serial queue)
   public init(
     _ initialValue: T,
     bufferingPolicy: AsyncStream<T>.Continuation.BufferingPolicy = .unbounded,
     serialQueue: DispatchQueue = DispatchQueue(label: "AsyncObservable")
   ) {
-    _raw = initialValue
+    storage = Storage(initialValue, queue: serialQueue)
     self.bufferingPolicy = bufferingPolicy
-    self.serialQueue = serialQueue
   }
 
-  private func updated(_ value: T, notifyObservers: Bool = true, updateObservable: Bool = true) {
-    if notifyObservers {
-      updateNotifiers(value)
-    }
-    if updateObservable {
-      updateObservableValue(value)
-    }
-  }
+  /// Called synchronously in commit order. Avoid callbacks that wait for another queue.
+  open func updateNotifiers(_ value: T) {}
 
-  // to be overridden by subclasses
-  open func updateNotifiers(_ value: T) {
-    // do nothing by default
-  }
-
-  /// Updates the managed value and propagates the change to all observers.
-  ///
-  /// - Parameters:
-  ///   - value: The new value to set
-  ///   - notifyObservers: Whether to notify stream observers (default: true)
-  ///   - updateObservable: Whether to update the observable state (default: true)
+  /// Suppress stream and persistence callbacks with notifyObservers, or leave
+  /// an existing UI projection unchanged with updateObservable.
   public func update(_ value: T, notifyObservers: Bool = true, updateObservable: Bool = true) {
-    self.raw = value
-    updated(value, notifyObservers: notifyObservers, updateObservable: updateObservable)
+    storage.commit {
+      storage.current = value
+      if updateObservable { updateObservableValue(value) }
+      if notifyObservers { updateNotifiers(value) }
+    }
   }
 
-  /// Updates the managed value using a transform function and propagates the change to all observers.
-  ///
-  /// - Parameters:
-  ///   - cb: A closure that takes the current value and returns a new value
-  ///   - notifyObservers: Whether to notify stream observers (default: true)
-  ///   - updateObservable: Whether to update the observable state (default: true)
+  /// Runs the supplied transform once, serialized with other writes.
   public func update(
-    _ cb: @escaping (_ value: T) -> (T),
+    _ cb: @escaping (_ value: T) -> T,
     notifyObservers: Bool = true,
     updateObservable: Bool = true
   ) {
-    let newValue = cb(raw)
-    update(newValue, notifyObservers: notifyObservers, updateObservable: updateObservable)
+    storage.commit {
+      let next = cb(storage.current)
+      update(next, notifyObservers: notifyObservers, updateObservable: updateObservable)
+    }
   }
 
-  /// Mutates the managed value in place and propagates the change to all observers.
-  ///
-  /// - Parameters:
-  ///   - cb: A closure that can modify the value in place
-  ///   - notifyObservers: Whether to notify stream observers (default: true)
-  ///   - updateObservable: Whether to update the observable state (default: true)
+  /// Mutate a local value so reentrant reads see the last committed value.
   public func mutate(
     _ cb: @escaping (_ value: inout T) -> Void,
     notifyObservers: Bool = true,
     updateObservable: Bool = true
   ) {
-    serialQueue.sync {
-      cb(&_raw)
+    storage.commit {
+      var next = storage.current
+      cb(&next)
+      update(next, notifyObservers: notifyObservers, updateObservable: updateObservable)
     }
-    updated(raw, notifyObservers: notifyObservers, updateObservable: updateObservable)
   }
-
 }

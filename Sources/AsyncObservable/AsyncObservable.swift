@@ -23,9 +23,7 @@ import Foundation
 /// counter.update(42)
 /// ```
 @available(iOS 17.0, macOS 14.0, tvOS 17.0, watchOS 10.0, *)
-open class AsyncObservable<T: Sendable>: AsyncObservableBase<T>, AsyncObservableReadOnly, @unchecked
-  Sendable
-{
+open class AsyncObservable<T: Sendable>: AsyncObservableBase<T>, AsyncObservableReadOnly, @unchecked Sendable {
   internal var continuations: [UUID: AsyncStream<T>.Continuation] = [:]
 
   /// Updates all registered continuations with the new value.
@@ -33,7 +31,7 @@ open class AsyncObservable<T: Sendable>: AsyncObservableBase<T>, AsyncObservable
   ///
   /// - Parameter value: The new value to send to all observers
   override open func updateNotifiers(_ value: T) {
-    continuationsQueue.sync {
+    synchronized {
       var terminations: [UUID] = []
       for (id, continuation) in self.continuations {
         let result = continuation.yield(value)
@@ -53,7 +51,7 @@ open class AsyncObservable<T: Sendable>: AsyncObservableBase<T>, AsyncObservable
   ///   - id: The unique identifier for the continuation
   ///   - continuation: The continuation to store or nil to remove an existing one
   private func setContinuation(id: UUID, continuation: AsyncStream<T>.Continuation?) {
-    continuationsQueue.sync {
+    synchronized {
       if let continuation {
         self.continuations[id] = continuation
       }
@@ -77,8 +75,10 @@ open class AsyncObservable<T: Sendable>: AsyncObservableBase<T>, AsyncObservable
       },
       builder: { [weak self] continuation in
         guard let self else { return }
-        self.setContinuation(id: id, continuation: continuation)
-        continuation.yield(self.raw)
+        self.synchronized {
+          self.setContinuation(id: id, continuation: continuation)
+          continuation.yield(self.raw)
+        }
       }
     )
   }
