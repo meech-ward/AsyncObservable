@@ -1,24 +1,36 @@
-name: test-async-core-bluetooth
-run-name: ${{ github.actor }} is running tests
-on:
-  push:
-    branches:
-      - main
-  pull_request:
-    branches:
-      - main
+name: AsyncObservable and AsyncEvents
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+env:
+  ASYNC_OBSERVABLE_STRICT: "1"
+
 jobs:
-  build:
-    runs-on: macos-latest
-
+  mac:
+    runs-on: xcode-27
+    timeout-minutes: 25
     steps:
-      - uses: SwiftyLab/setup-swift@latest
+      - uses: actions/checkout@v7
+      - name: Check the selected Xcode and Swift compiler
+        run: |
+          xcodebuild -version
+          xcrun swift --version | tee "$RUNNER_TEMP/compiler.txt"
+          grep -F "Swift version 6.4" "$RUNNER_TEMP/compiler.txt"
+      - run: swift format lint --strict --configuration .swift-format --recursive Package.swift Sources Tests Examples
+      - run: swift test
+      - run: swift test --traits Macros -c release
+      - run: bash Tests/MacroDiagnostics/check.sh -c release
+      - run: swift run --package-path Examples/ReadingCheck ReadingCheck
 
-      - name: Checkout code
-        uses: actions/checkout@v2
-
-      - name: Build
-        run: swift build
-
-      - name: Test
-        run: swift test 
+  linux:
+    runs-on: ubuntu-latest
+    container: swift:6.4
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: swift --version
+      - run: swift test -j 1
+      - run: swift test -j 1 --traits Macros --disable-experimental-prebuilts

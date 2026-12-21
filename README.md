@@ -1,271 +1,168 @@
-# AsyncObservable
+# AsyncObservable and AsyncEvents
 
-![Build and Test](https://github.com/meech-ward/AsyncObservable/actions/workflows/build.yml/badge.svg)
+**2.0** · If you use 0.4.1 or 1.x, [check the stream and storage changes](MIGRATION.md) first.
 
-[![](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Fmeech-ward%2FAsyncObservable%2Fbadge%3Ftype%3Dswift-versions)](https://swiftpackageindex.com/meech-ward/AsyncObservable)
+Two independent Swift 6.4 products. Use AsyncObservable to share what is true now. Use [AsyncEvents](Events.md) to deliver individual occurrences to independent listeners. Use an ordinary return value for the outcome of a command.
 
-[![](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Fmeech-ward%2FAsyncObservable%2Fbadge%3Ftype%3Dplatforms)](https://swiftpackageindex.com/meech-ward/AsyncObservable)
+If the next chunk of a file is read on demand, iterate the file directly. Await each write inside the loop so the reader sets the pace. A live meter can keep sending while a recorder is busy. Its display wants the latest reading, while the recorder needs both samples when the meter reports 72 twice.
 
-## What is AsyncObservable?
+~~~swift
+public import AsyncObservable
+internal import AsyncEvents
 
-AsyncObservable is a lightweight library that provides observable state management with Swift Concurrency support. It bridges the gap between traditional property observation and modern async/await patterns by offering both `@Observable` compatibility and `async` streams. This makes it perfect for sharing state across your app while maintaining thread safety and supporting the latest Swift features.
+public actor Meter {
+  @StateFeed(nil) public nonisolated var latest: Feed<Int?>
 
-Let me know if the API should change, otherwise this API will get bumped to 1.0.0.
+  @Events
+  public func readings(capacity: Int = 64) -> AsyncThrowingStream<Int, any Error>
 
-```swift
-// values
-asyncObservable.current
-asyncObservable.stream
-asyncObservable.observable
+  public init() {}
 
-// updates
-asyncObservable.update(2)
-asyncObservable.update { $0 + 1 }
-asyncObservable.mutate { $0.append(4) }
-```
+  public func record(_ value: Int) {
+    latestWriter.send(value)
+    readingsWriter.send(value)
+  }
 
-## Installation
-
-### Swift Package Manager
-
-Add AsyncObservable to your Package.swift:
-
-```swift
-dependencies: [
-    .package(url: "https://github.com/meech-ward/AsyncObservable.git", from: "0.4.0")
-]
-```
-
-Or add it directly in Xcode via File → Add Packages...
-
-## Overview
-
-AsyncObservable provides some of the features that Combine used to offer, but using Swift concurrency and @Observable instead. This makes it more compatible with modern Swift setups and works on any platform that supports Swift 6.
-
-At its core, AsyncObservable offers a thread-safe property that can be observed using either async streams or @Observable, with these key capabilities:
-
-- **Thread safety**: Access and update properties safely from any context
-- **Async stream support**: Use modern Swift concurrency for reactive workflows
-- **@Observable integration**: Perfect for SwiftUI and modern Swift apps
-- **Cross-actor communication**: Share state across different actors
-- **Optional unwrapping**: Stream only non-nil values with `unwrappedStream`
-
-```swift
-import AsyncObservable
-
-actor Something {
-  let someProperty = AsyncObservable("Hello, world!")
-
-  func funcThatUpdatesProperty() async {
-    await someProperty.update("Hello, world! 2")
+  public func finish() {
+    latestWriter.finish()
+    readingsWriter.finish()
   }
 }
+~~~
 
-let something = Something()
-something.someProperty.current // "Hello, world!"
+Both macros generate private, immutable writers. The producer chooses when to send and finish. Register a recorder before the first measurement. A new recorder receives future readings. The display can read the current value immediately, including `nil` before the first sample.
 
-for await value in something.someProperty.stream {
-  print(value) // hello world (then whatever the property is updated to)
+| Need | Call | What happens |
+| --- | --- | --- |
+| Read once | `meter.latest.current` | Synchronous on any actor. No tracking. |
+| Participate in Observation | `meter.latest.tracked` | Synchronous on MainActor. A surrounding tracking scope can observe changes. |
+| Follow the latest value | `for await value in meter.latest.latestValues` | First pull samples current state. Each reader may skip intermediate values. |
+| Keep repeated readings | `let stream = await meter.readings()` | Registers one reader on the actor before returning. Consume with `for try await`. |
+
+Each recorder has its own queue. If another sample arrives while 64 readings are queued at the default capacity, that recorder drains those 64 and then throws `EventDeliveryError.overflow`. Other readers continue. Use a durable log when a recorder must recover missing samples. State and events have independent lifetimes. A synchronous read can already be newer than the event being processed. Include any metadata that must match a reading in the event itself.
+
+## Try it
+
+From the package directory, run the following commands. The first uses the plain libraries. The other two enable the authoring plug-in.
+
+~~~sh
+swift test
+swift test --traits Macros
+swift run --package-path Examples/ReadingCheck
+~~~
+
+On macOS, run `bash Tests/MacroDiagnostics/check.sh -c release` to check the compiler diagnostics for stored defaults that require a newer OS. CI sets `ASYNC_OBSERVABLE_STRICT=1` to reject compiler warnings in these targets.
+
+The [sample actor](Examples/ReadingCheck/Sources/ReadingKit/Inspection.swift) accepts two batches of millivolt readings. The [terminal app](Examples/ReadingCheck/Sources/ReadingCheck/Run.swift) starts two subscriptions before the work. The late state reader gets totals of three accepted and two rejected. The recorder receives 3200, 3200, 3100. The [two-slot preview](Examples/ReadingCheck/Sources/ReadingCheck/Preview.swift) reports overflow after the repeated 3200. The Apple build also compiles a [SwiftUI view](Examples/ReadingCheck/Sources/ReadingCheck/Report.swift).
+
+## Add to a package
+
+For a local checkout, place the checkout beside your package and add `.package(path: "../AsyncObservable", traits: ["Macros"])` to its dependencies. The [working sample](Examples/ReadingCheck/Package.swift) lives inside the checkout, so it uses a different relative path.
+
+For the tagged release, use the following dependency. Omit `traits` if you only need the plain products.
+
+~~~swift
+.package(
+  url: "https://github.com/meech-ward/AsyncObservable.git",
+  from: "2.0.0",
+  traits: ["Macros"]
+)
+~~~
+
+Select the products your target uses in its `dependencies` array.
+
+~~~swift
+.product(name: "AsyncObservable", package: "AsyncObservable"),
+.product(name: "AsyncEvents", package: "AsyncObservable"),
+~~~
+
+Omit `traits: ["Macros"]` for the explicit writer and event source. SwiftPM combines trait selections across dependencies. A library using these macros brings its compiler plug-in into clients’ builds. The plug-in uses SwiftSyntax 604.x. The plain products have no external runtime dependencies.
+
+If your project opts into the `Macros` trait, Xcode may ask you to enable `AsyncObservableMacros`. Review the [plug-in source](Sources/AsyncObservableMacros/) at the resolved package revision, then enable it in Xcode if you trust that revision. The plain products work without the plug-in.
+
+With strict member imports, a client using the members of a public `Feed` needs `import AsyncObservable`. A domain-specific reader can keep that detail internal. The event method returns a native Swift type, so consumers can use the event API without importing AsyncEvents.
+
+## Publish state
+
+Use `@StateFeed` for a declaration-time default on an actor or a final class with a single serial owner. The field must be an explicitly typed `nonisolated var`. It has no setter. The macro reserves `latestWriter` and `_latest` for a property called `latest`. Use the writer in the same file. Keep its storage private and use `send` for updates. Spell enum defaults in full, for example `@StateFeed(Phase.idle)`. The macro argument has no contextual enum type.
+
+The writer is created with its owner. If a default requires a newer OS, annotate the owner with `@available` or guard initialization explicitly. A member-level annotation cannot protect the owner's initialization. For an `@Observable` owner, use `@StateFeed(false) @ObservationIgnored nonisolated var muted: Feed<Bool>` in that order. The feed supplies its own observation.
+
+For a value passed to the initializer, bind the writer and feed directly. This also works with the macro trait disabled.
+
+~~~swift
+public actor Counter {
+  private let countWriter: Writer<Int>
+  public nonisolated let count: Feed<Int>
+
+  public init(startingAt start: Int = 0) {
+    countWriter = Writer(start)
+    count = countWriter.feed
+  }
+
+  public func increment() -> Bool {
+    countWriter.send(count.current + 1)
+  }
+
+  public func finish() { countWriter.finish() }
 }
+~~~
 
+A send after finish returns false. A successful send commits one value atomically. The actor serializes a read followed by a write in one synchronous turn. Validate before publishing and check assumptions again after suspension. Prefer immutable payloads or independent value copies. A Sendable reference can still change.
 
-struct SomethingView: View {
-  let something: Something // Note: someProperty should be marked with @MainActor for this to work as is
-  var body: some View {
-    Text(something.someProperty.observable) // hello world (then whatever the property is updated to)
+## Follow state
+
+~~~swift
+let counter = Counter()
+let values = counter.count.latestValues
+_ = await counter.increment()
+_ = await counter.increment()
+await counter.finish()
+
+for await count in values {
+  print(count) // 2
+}
+~~~
+
+Saving `latestValues` or making an iterator does not freeze the initial value. The first pull samples the newest version available then. Each later pull returns the newest unseen version or suspends until another send or finish. Every accepted send advances the version, even for equal values. A reader can see the same value twice.
+
+For a job like the sample [Inspection](Examples/ReadingCheck/Sources/ReadingKit/Inspection.swift), capture just its values if the observer should let the job disappear. Capturing the job inside the task can keep the writer alive.
+
+~~~swift
+let follower = Task { [values = job.progress.latestValues] in
+  for await batch in values {
+    print(batch.processed)
   }
 }
-```
+// Cancel when this reader loses interest.
+follower.cancel()
+~~~
 
-## Stream
+## Track a read
 
-The streams buffering policy defaults to `.unbounded`, so it will "gather" values as soon as you create it.
+Keep the feed alive until queued invalidations have run. A manual Observation callback can be skipped after the last reference disappears. Use a command result or the sequence for completion.
 
-```swift
-let someProperty = AsyncObservable(1)
+Bind one value per decision. A worker can commit between synchronous reads. Publish fields that must agree together and read them together.
 
-let stream = someProperty.stream // already has 1
-someProperty.update { $0 + 1 } // 2
-someProperty.update { $0 + 1 } // 3
-someProperty.update { $0 + 1 } // 4
-
-for await value in stream {
-  print(value) // 1, 2, 3, 4
+~~~swift
+var body: some View {
+  let batch = job.progress.tracked
+  Text("\(batch.processed) readings, \(batch.rejected) rejected")
 }
-```
+~~~
 
-Canceling the task that the stream is running in will cancel the stream. So you don't need to have manual `if Task.isCancelled` checks. But you can still check it if you want.
+The first render can read work that has already finished. No extra copy in `@State` is needed. Reading `tracked` arms a coalesced main-actor invalidation, even outside a tracking scope. Several sends can share one invalidation. Use `current` for reads that should have no effect on tracking. For manual `withObservationTracking` callbacks, use weak capture when retaining the feed would create a cycle that depends on another mutation to break it.
 
-```swift
-let someProperty = AsyncObservable(1)
+## Completion, cancellation and cost
 
-let stream = someProperty.stream // already has 1
-let task = Task {
-  for await value in stream {
-    print(value) // 1, 2, 3
-  }
-}
+- Every feed starts with a value. Use `Writer<Reading?>(nil)` for known absence. An optional nil element is distinct from the end of iteration.
+- `finish()` is idempotent. Releasing the writer also closes the feed. Later sends return `false`. An uncancelled iterator delivers its final unseen version once and then ends. A retained feed still has a current value. Publish a terminal state before finishing if readers need to see one.
+- Cancellation ends that iterator when noticed. A concurrent pull may already have obtained a value. Ending a loop neither stops the job nor establishes success.
+- The feed and its sequence both keep the latest payload. A stored iterator releases its feed on terminal nil. An idle copy can still read independently.
+- A slow reader consumes no replay buffer. Each suspended reader adds one waiter. The sender wakes all current waiters after unlocking. Work scales with the number of waiters. A ready pull can return without yielding the actor.
 
+## Platforms
 
-someProperty.update { $0 + 1 } // 2
-someProperty.update { $0 + 1 } // 3
-task.cancel()
-someProperty.update { $0 + 1 } // 4
-```
+Swift 6.4, iOS 18, macOS 15, tvOS 18, watchOS 11 and visionOS 2. The runtime uses Synchronization. The tracked getter is available where Observation can be imported.
 
-Streams are finalized as soon as you break out of the loop, so you can't reuse them. But you can create as many new ones as you like.
-
-```swift
-let someProperty = AsyncObservable(1)
-
-let stream = someProperty.stream // already has 1
-// only print first value
-for await value in stream {
-  print(value) // 1
-  break
-}
-
-// don't do this ❌
-// the stream is already finalized
-for await value in stream {
-}
-
-// do this ✅
-for await value in someProperty.stream {
-AsyncObservable
-}
-```
-
-
-## AsyncObservableUnwrapped
-
-For a more streamlined approach when working exclusively with optional types, you can use `AsyncObservableUnwrapped` which automatically provides a stream of non-nil values:
-
-```swift
-let value = AsyncObservableUnwrapped<Data>(nil)
-
-// Standard access to the optional value
-value.current // Data?
-value.observable // Data?
-
-// The stream automatically filters out nil values
-for await data in value.stream {
-  print(data) // Only non-nil Data values
-}
-```
-
-## Mutate
-
-Sometimes you just want to mutate the original value instead of having to copy and return a new value. This still updates all the observers correctly and is safe.
-
-```swift
-let values = AsyncObservable([1, 2, 3])
-
-values.mutate { $0.append(4) }
-```
-
-## Read Only
-
-If you want to expose an AsyncObservable as a read only property, you can use the `AsyncObservableReadOnly` protocol externally.
-
-```swift
-class SomeClass {
-  // .update is availble on the private property
-  private let _someProperty = AsyncObservable("whatever")
-  // but not on the public property, unless someone casts, but this should be enought of a deterrent
-  var someProperty: AsyncObservableReadOnly<String> { _someProperty }
-}
-```
-
-## Buffering Policy
-
-The buffering policy defaults to `.unbounded`, but you can change it on init.
-
-```swift
-let someProperty = AsyncObservable("Hello, world!", bufferingPolicy: .bufferingNewest(1))
-```
-
-## DispatchQueue
-
-You can pass a custom dispatch queue to the initializer, just make sure it's a serial queue. Don't change the queue unless you really need to.
-
-```swift
-let someProperty = AsyncObservable("Hello, world!", dispatchQueue: DispatchQueue(label: "SomeQueue"))
-```
-
-## UserDefaults
-
-Use the `AsyncObservableUserDefaults` class to store values in UserDefaults. Works just the same as `AsyncObservable`, but automatically saves to UserDefaults and loads from there.
-
-```swift
-let someProperty = AsyncObservableUserDefaults("someKey", initialValue: "Hello, world!")
-```
-
-## Common Use Cases
-
-### Network Request State Management
-
-```swift
-actor NetworkService {
-    let requestState = AsyncObservable<RequestState>(.idle)
-    
-    func fetchData() async throws {
-        await requestState.update(.loading)
-        do {
-            let data = try await performNetworkRequest()
-            await requestState.update(.success(data))
-        } catch {
-            await requestState.update(.failure(error))
-        }
-    }
-}
-
-// In SwiftUI
-struct LoadingView: View {
-    let networkService: NetworkService
-    
-    var body: some View {
-        VStack {
-            switch networkService.requestState.observable {
-            case .idle: Text("Tap to load")
-            case .loading: ProgressView()
-            case .success(let data): DataView(data: data)
-            case .failure(let error): ErrorView(error: error)
-            }
-        }
-        .onAppear {
-            Task { try await networkService.fetchData() }
-        }
-    }
-}
-```
-
-### Cross-Actor Communication
-
-```swift
-actor DataProcessor {
-    let progress = AsyncObservable(0.0)
-    
-    func processItems(_ items: [Item]) async {
-        for (index, item) in items.enumerated() {
-            await process(item)
-            await progress.update(Double(index + 1) / Double(items.count))
-        }
-    }
-}
-
-// Monitor progress from anywhere
-Task {
-    for await progress in dataProcessor.progress.stream {
-        print("Progress: \(Int(progress * 100))%")
-    }
-}
-```
-
-## Contributing
-
-Contributions are welcome! Feel free to open issues or submit pull requests.
-
-## License
-
-AsyncObservable is available under the MIT license. See the LICENSE file for more info.
+The versions above are deployment targets. Tests ran with Swift 6.4 on macOS and Linux, including the optional macros. The Apple SDK checks include all five destinations. Runtime coverage varies by platform.
