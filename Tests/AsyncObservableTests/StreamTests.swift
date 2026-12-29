@@ -208,6 +208,25 @@ struct AsyncObservableStreamTests {
     }
   }
 
+  @Test("Replacing a stored stream does not wait for the source to finish another update")
+  @available(iOS 17.0, macOS 14.0, tvOS 17.0, watchOS 10.0, *)
+  func discardWhileSourceIsBusy() {
+    let queue = DispatchQueue(label: "source")
+    let source = AsyncObservable(1, serialQueue: queue)
+    let holder = AsyncObservable<StreamOf<Int>?>(source.stream)
+    let done = DispatchSemaphore(value: 0)
+
+    // Hold the source busy without depending on the timing of two simultaneous updates.
+    queue.suspend()
+    defer { queue.resume() }
+    DispatchQueue.global().async {
+      holder.update(nil, updateObservable: false)
+      done.signal()
+    }
+    #expect(done.wait(timeout: .now() + 5) == .success)
+    #expect(source.continuations.count == 0)
+  }
+
   @Test("Discarding an unused stream releases its replay even without another notification")
   @available(iOS 17.0, macOS 14.0, tvOS 17.0, watchOS 10.0, *)
   func unusedReplay() {
