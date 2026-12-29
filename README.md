@@ -39,7 +39,7 @@ Both macros generate private, immutable writers. The producer chooses when to se
 | Read once | `meter.latest.current` | Synchronous on any actor. No tracking. |
 | Participate in Observation | `meter.latest.tracked` | Synchronous on MainActor. A surrounding tracking scope can observe changes. |
 | Follow the latest value | `for await value in meter.latest.latestValues` | First pull samples current state. Each reader may skip intermediate values. |
-| Keep repeated readings | `let stream = await meter.readings()` | Registers one reader on the actor before returning. Consume with `for try await`. |
+| Keep repeated readings | `let stream = await meter.readings()` | Registers one reader on the actor before returning. [Consume with `for try await`](Events.md#consume). |
 
 Each recorder has its own queue. If another sample arrives while 64 readings are queued at the default capacity, that recorder drains those 64 and then throws `EventDeliveryError.overflow`. Other readers continue. Use a durable log when a recorder must recover missing samples. State and events have independent lifetimes. A synchronous read can already be newer than the event being processed. Include any metadata that must match a reading in the event itself.
 

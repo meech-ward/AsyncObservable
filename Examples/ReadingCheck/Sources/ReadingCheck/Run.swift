@@ -14,9 +14,12 @@ enum Run {
     _ = try await inspection.submit(["3200", "5200", "3100"])
     let result = await inspection.finish()
 
+    var displayed: [Counts] = []
     for await counts in feed.latestValues {
+      displayed.append(counts)
       print("Latest batch totals: \(counts.accepted) accepted, \(counts.rejected) rejected")
     }
+    precondition(displayed == [result], "Expected one final batch from latestValues")
     precondition(result == feed.current && result.accepted == 3 && result.rejected == 2)
 
     var saved: [Int] = []

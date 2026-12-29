@@ -64,6 +64,8 @@ for try await line in log {
   try Task.checkCancellation()
   print(line)
 }
+// Cancellation can end the loop without delivering another line.
+try Task.checkCancellation()
 ~~~
 
 ## Contract
