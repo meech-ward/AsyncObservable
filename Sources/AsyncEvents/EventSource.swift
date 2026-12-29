@@ -2,7 +2,9 @@ import Synchronization
 
 /// Failure of one subscription. Other subscribers can keep receiving events.
 public enum EventDeliveryError: Error, Equatable {
+  /// Registration failed because the requested capacity was zero or negative.
   case invalidCapacity
+  /// This reader filled its buffer. It drains the queued events before receiving this error.
   case overflow
 }
 
@@ -12,6 +14,11 @@ public nonisolated struct EventSource<Event: Sendable>: ~Copyable {
   /// Read-only access for a client that needs to register from another executor.
   public let subscriptions: EventSubscriptions<Event>
 
+  /// Create a source with errors suited to the caller's domain.
+  ///
+  /// - Parameters:
+  ///   - overflow: The error a reader receives if the next event cannot fit in its buffer.
+  ///   - invalidCapacity: The error a reader receives for a nonpositive capacity.
   public init(
     overflow: any Error = EventDeliveryError.overflow,
     invalidCapacity: any Error = EventDeliveryError.invalidCapacity
@@ -61,7 +68,9 @@ public nonisolated final class EventSubscriptions<Event: Sendable>: Sendable {
     self.invalidCapacity = invalidCapacity
   }
 
+  /// True after the owner finishes. New valid subscriptions end immediately.
   public var isFinished: Bool { listeners.withLock { $0 == nil } }
+  /// True when there are no registered readers.
   public var isEmpty: Bool { listeners.withLock { $0?.isEmpty ?? true } }
 
   /// Register for future events now. Make a separate subscription for each consumer.

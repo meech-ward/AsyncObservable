@@ -1,5 +1,5 @@
 #if Macros
-  /// Declares a read-only feed and a private writer on an actor.
+  /// Declares a read-only feed and a private writer on an actor or a final class with one serial owner.
   ///
   /// For a property named `progress`, call `progressWriter.send(value)` to publish
   /// and `progressWriter.finish()` to close the feed before the actor is released.

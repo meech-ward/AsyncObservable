@@ -4,7 +4,7 @@ import Synchronization
   import Observation
 #endif
 
-/// The sole publishing endpoint for a feed. Keep it as a private constant on the owner.
+/// Publishes values to a ``Feed``. Keep the writer private and share its `feed`.
 ///
 /// Publish a complete snapshot in one synchronous call. Releasing the writer
 /// finishes the feed even when another object still holds the read handle.
@@ -41,7 +41,7 @@ extension Writer: Sendable {}
 /// A read-only handle to the latest value an owner published.
 ///
 /// Use ``current`` for a one-time read and ``latestValues`` to follow state.
-/// Where Observation is available, read `tracked` in a tracking scope.
+/// In SwiftUI, read `tracked` in the view body.
 public nonisolated final class Feed<Value: Sendable>: Sendable {
   @usableFromInline internal enum Refresh: Sendable { case idle, armed, pending }
   @usableFromInline internal typealias Waiters = [UInt64: CheckedContinuation<Void, Never>]
@@ -65,7 +65,10 @@ public nonisolated final class Feed<Value: Sendable>: Sendable {
   @inlinable public var current: Value { storage.withLock { $0.value } }
 
   #if canImport(Observation)
-    /// Read now on MainActor and track changes in the current Observation scope.
+    /// Read the current value for SwiftUI or another Observation scope on the main actor.
+    ///
+    /// Read once per decision. The owner can publish between two reads.
+    /// Several changes can share one view refresh.
     @MainActor public var tracked: Value {
       _ = display.revision
       return storage.withLock {
