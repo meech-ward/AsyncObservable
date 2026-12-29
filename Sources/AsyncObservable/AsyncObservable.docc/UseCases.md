@@ -1,152 +1,54 @@
-# Common Use Cases
+# SwiftUI examples
 
-Explore practical use cases for AsyncObservable in your Swift applications.
+Read a value in the view body and keep ownership of the work in the app.
 
 ## Overview
 
-``AsyncObservable`` is versatile and can be used in many scenarios where you need to observe and react to state changes. Here are some common use cases to help inspire your implementations.
+### Show progress
 
-## Network Request State Management
-
-One common use case is tracking the state of network requests:
+A view can read the latest count directly even if the import started before the view appeared.
 
 ```swift
-enum RequestState<T: Sendable>: Sendable {
-    case idle
-    case loading
-    case success(T)
-    case failure(Error)
+import AsyncObservable
+import SwiftUI
+
+actor PhotoImporter {
+  private nonisolated let count = AsyncObservable(0)
+  nonisolated var imported: some AsyncObservableReadOnly<Int> { count }
+
+  func copiedPhoto() { count.update { $0 + 1 } }
 }
 
-actor NetworkService {
-    let requestState = AsyncObservable<RequestState<Data>>(.idle)
-    
-    func fetchData() async throws {
-        requestState.update(.loading)
-        do {
-            let data = try await performNetworkRequest()
-            requestState.update(.success(data))
-        } catch {
-            requestState.update(.failure(error))
-        }
-    }
-}
+@MainActor
+struct ImportLabel: View {
+  let importer: PhotoImporter
 
-// In SwiftUI
-struct LoadingView: View {
-    let networkService: NetworkService
-    
-    var body: some View {
-        VStack {
-            switch networkService.requestState.observable {
-            case .idle: Text("Tap to load")
-            case .loading: ProgressView()
-            case .success(let data): DataView(data: data)
-            case .failure(let error): ErrorView(error: error)
-            }
-        }
-        .onAppear {
-            Task { try await networkService.fetchData() }
-        }
-    }
+  var body: some View {
+    Text("\(importer.imported.observable) photos imported")
+  }
 }
 ```
 
-## Cross-Actor Communication
+Return a command's result to its caller. Publish the progress other readers need while it runs.
 
-AsyncObservable is ideal for sharing state across actor boundaries:
+### Edit a saved preference
+
+Pass one shared source into the view. A local `@Bindable` gives the toggle a binding to the value.
 
 ```swift
-actor DataProcessor {
-    let progress = AsyncObservable(0.0)
-    
-    func processItems(_ items: [Item]) async {
-        for (index, item) in items.enumerated() {
-            await process(item)
-            progress.update(Double(index + 1) / Double(items.count))
-        }
-    }
-}
+import AsyncObservable
+import AsyncObservableUserDefaults
+import SwiftUI
 
-// UI code that monitors progress
-Task {
-    for await progress in dataProcessor.progress.stream {
-        await MainActor.run {
-            progressView.progress = Float(progress)
-        }
-    }
+@MainActor
+struct UnitsToggle: View {
+  let metric: AsyncObservableUserDefaults<Bool>
+
+  var body: some View {
+    @Bindable var saved = metric.observableState
+    Toggle("Use metric units", isOn: $saved.value)
+  }
 }
 ```
 
-## Authentication State
-
-Managing user authentication state across your app:
-
-```swift
-class AuthManager {
-    private let _currentUser = AsyncObservableUnwrapped<User>(nil)
-    var currentUser: some AsyncObservableUnwrappedStreamReadOnly<User> { _currentUser }
-    
-    // This includes a cached user if one exists at subscription time.
-    var loggedInUserStream: StreamOf<User> {
-        _currentUser.stream
-    }
-    
-    func login(username: String, password: String) async throws {
-        // Authenticate and update state
-        let user = try await performLogin(username, password)
-        _currentUser.update(user)
-    }
-    
-    func logout() async {
-        _currentUser.update(nil)
-    }
-}
-
-// React only when user is logged in
-Task {
-    for await user in authManager.loggedInUserStream {
-        print("User logged in: \(user.username)")
-        await loadUserData(for: user)
-    }
-}
-```
-
-## Shared Settings
-
-Manage application settings that need to be accessed from multiple places:
-
-```swift
-// Create a persistent settings observable
-let appSettings = AsyncObservableUserDefaults(key: "app.settings", initialValue: AppSettings.default)
-
-// Access from anywhere
-if appSettings.current.isDebugModeEnabled {
-    Logger.logLevel = .debug
-}
-
-// Update when settings change
-Task {
-    for await settings in appSettings.stream {
-        applyTheme(settings.theme)
-        updateNotificationSettings(settings.notifications)
-    }
-}
-
-// Use in SwiftUI
-struct SettingsView: View {
-    let settings: AsyncObservableUserDefaults<AppSettings>
-    
-    var body: some View {
-        Form {
-            Toggle("Dark Mode", isOn: Binding(
-                get: { settings.observable.darkMode },
-                set: { newValue in
-                    settings.mutate { $0.darkMode = newValue }
-                }
-            ))
-            // Other settings...
-        }
-    }
-}
-```
+For an example that handles sign-out, see <doc:UnwrappedValues>. To persist a setting, see <doc:UserDefaults>.

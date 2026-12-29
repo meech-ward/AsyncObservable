@@ -1,86 +1,49 @@
-# Core Concepts
+# How updates work
 
-Learn about the fundamental concepts in AsyncObservable.
+Use one serial queue per observable and keep writes short.
 
 ## Overview
 
-``AsyncObservable`` is built around a few core concepts that make it powerful and flexible for managing observable state in Swift applications. Understanding these concepts will help you leverage the library effectively.
+### Write concurrently
 
-## Thread Safety
+Updates, stream registration and publication to reader buffers share one serial queue. The default queue is dedicated to this value. If you pass `serialQueue:`, supply a dedicated serial queue. Avoid waiting on another queue or task in a transform or subclass hook. Taking two observables' queues in opposite orders can deadlock.
 
-Every ``AsyncObservable`` instance is internally synchronized, ensuring thread-safe access to the underlying value from any context, including different actors or dispatch queues.
+An `update` transform runs once. It can read `current` and even write to the same observable. A nested write commits first and the transform's return value commits last. A `mutate` closure edits a local copy, so a reentrant read sees the last committed value. Large copy-on-write collections can incur a copy.
+
+### Limit write access
+
+Keep a private observable on the owner. Share a read-only interface with callers.
 
 ```swift
-enum State: Sendable { case idle, processing }
+import AsyncObservable
 
-actor DataManager {
-    nonisolated let state = AsyncObservable(State.idle)
-    
-    func process() {
-        state.update(.processing) // Safe to call from within actor
-    }
-}
+actor Inbox {
+  private nonisolated let unread = AsyncObservable(0)
+  nonisolated var unreadCount: some AsyncObservableReadOnly<Int> { unread }
 
-let dataManager = DataManager()
-Task {
-    for await state in dataManager.state.stream {
-        // Handle state changes
-    }
+  func receivedMessage() { unread.update { $0 + 1 } }
+  func markedAllRead() { unread.update(0) }
 }
 ```
 
-## Observable Property
+### Show or edit a value
 
-``AsyncObservable`` integrates with SwiftUI through the `@Observable` macro compatibility via the ``AsyncObservableBase/observable`` property, providing a reactive property that updates your UI whenever the value changes.
+The main actor reads the latest value intended for display immediately. A worker schedules a refresh on the main queue. A pending refresh cannot write an older value back over a newer edit.
 
-```swift
-struct UserProfileView: View {
-    let profile: AsyncObservable<UserProfile>
-    
-    var body: some View {
-        VStack {
-            Text(profile.observable.name)
-            Text(profile.observable.email)
-        }
-    }
-}
-```
+Use the same source's `observableState` throughout its lifetime. Edits through `observableState.value` commit to the source while it's alive. If that state object outlives the source, edits stay local.
 
-## Read-Only Access
+### Skip an update for some readers
 
-When you want to expose an ``AsyncObservable`` for reading but not writing, use the ``AsyncObservableReadOnly`` protocol:
+- `notifyObservers: false` skips stream publication and the defaults save for that write.
+- `updateObservable: false` leaves the last value for display unchanged. For example, `update(1)` followed by `update(2, updateObservable: false)` leaves `current` at 2 and `observable` at 1, even on the first UI read. If no display value exists yet, the first UI read uses `current`.
+
+### Choose a buffer
 
 ```swift
-class UserManager {
-    // Private mutable property
-    private let _currentUser = AsyncObservable<User?>(nil)
-    
-    // Public read-only property
-    var currentUser: some AsyncObservableReadOnly<User?> { _currentUser }
-    
-    func login(user: User) {
-        _currentUser.update(user)
-    }
-}
-```
+import AsyncObservable
 
-## Buffering Policy
-
-You can control how values are buffered in the async stream with the `bufferingPolicy` parameter:
-
-```swift
-// Each reader buffers from registration onward.
-let fullHistory = AsyncObservable(0)
-
-// Only buffer the most recent value
+let everyChange = AsyncObservable(0)
 let latestOnly = AsyncObservable(0, bufferingPolicy: .bufferingNewest(1))
 ```
 
-## Custom Dispatch Queue
-
-AsyncObservable uses a dispatch queue for synchronization. By default, it creates its own serial queue, but you can provide a custom one:
-
-```swift
-let customQueue = DispatchQueue(label: "com.example.asyncobservable")
-let observable = AsyncObservable(0, serialQueue: customQueue)
-```
+Each stream starts at registration. There is no earlier history. See <doc:StreamingValues> for the tradeoffs.

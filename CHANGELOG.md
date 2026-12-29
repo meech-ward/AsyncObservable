@@ -8,7 +8,8 @@ All notable changes to AsyncObservable will be documented in this file.
 - Serialize transforms, mutations, stream registration and publication in commit order. A transform runs once and can reenter the same source.
 - Preserve the newest UI edit and release the owner even when the projection survives.
 - Release the state queue before encoding and writing defaults. A defaults observer on another queue can now read and update the same source. Overlapping writes keep the latest pending save or removal.
-- Preserve registration-time replay, duplicate values, unwrapped filtering, opt-out flags and defaults encoding. See [the migration notes](README.md#write-concurrently) for callback and locking constraints.
+- Preserve registration-time replay, duplicate values, unwrapped filtering, opt-out flags and defaults encoding. See [how concurrent writes work](Sources/AsyncObservable/AsyncObservable.docc/CoreConcepts.md#write-concurrently).
+- As in 0.4.1, if saved JSON no longer decodes, you get the initial value. [Check the old data before editing](Sources/AsyncObservableUserDefaults/AsyncObservableUserDefaults.docc/UsingUserDefaults.md#change-a-saved-type).
 
 ## [0.4.1] - 2025-03-09
 

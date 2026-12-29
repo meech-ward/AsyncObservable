@@ -80,6 +80,7 @@ open class AsyncObservableBase<T: Sendable>: @unchecked Sendable {
       }
     }
 
+    /// The value for display. Edits update the source while it exists and stay local afterward.
     public var value: T {
       get {
         access(keyPath: \.value)
@@ -101,16 +102,20 @@ open class AsyncObservableBase<T: Sendable>: @unchecked Sendable {
     }
   }
 
+  /// Use with `@Bindable` to edit the value from a control. To only display it, read ``observable``.
   @MainActor
   public lazy var observableState = State(owner: self)
 
+  /// The current value for SwiftUI. Reading it in the view body tracks changes on the main actor.
   @MainActor
   public var observable: T { observableState.value }
 
   private let storage: Storage
   let bufferingPolicy: AsyncStream<T>.Continuation.BufferingPolicy
 
+  /// The original name for ``current``.
   public var raw: T { storage.sync { storage.current } }
+  /// A synchronous snapshot from any actor. Reading it does not track changes.
   public var current: T { raw }
 
   // Registration, seeding, and publication share the commit order.
@@ -132,6 +137,12 @@ open class AsyncObservableBase<T: Sendable>: @unchecked Sendable {
     }
   }
 
+  /// Create a shared value and choose how to buffer updates.
+  ///
+  /// - Parameters:
+  ///   - initialValue: The value before the first update.
+  ///   - bufferingPolicy: What each stream retains for a slow reader. The default is unbounded.
+  ///   - serialQueue: Use the default or supply a dedicated serial queue.
   public init(
     _ initialValue: T,
     bufferingPolicy: AsyncStream<T>.Continuation.BufferingPolicy = .unbounded,
@@ -144,8 +155,12 @@ open class AsyncObservableBase<T: Sendable>: @unchecked Sendable {
   /// Called synchronously in commit order. Avoid callbacks that wait for another queue.
   open func updateNotifiers(_ value: T) {}
 
-  /// Suppress stream and persistence callbacks with notifyObservers, or leave
-  /// an existing UI projection unchanged with updateObservable.
+  /// Replace the value and notify readers in commit order.
+  ///
+  /// - Parameters:
+  ///   - value: The new value for ``current``.
+  ///   - notifyObservers: Pass false to skip streams and persistence for this update.
+  ///   - updateObservable: Pass false to leave an existing display value unchanged.
   public func update(_ value: T, notifyObservers: Bool = true, updateObservable: Bool = true) {
     storage.commit {
       storage.current = value
@@ -154,7 +169,8 @@ open class AsyncObservableBase<T: Sendable>: @unchecked Sendable {
     }
   }
 
-  /// Runs the supplied transform once, serialized with other writes.
+  /// Transform the current value once, on the serial queue shared by all writes.
+  /// If the closure writes to this observable, its returned value commits after the nested write.
   public func update(
     _ cb: @escaping (_ value: T) -> T,
     notifyObservers: Bool = true,
@@ -166,7 +182,8 @@ open class AsyncObservableBase<T: Sendable>: @unchecked Sendable {
     }
   }
 
-  /// Mutate a local value so reentrant reads see the last committed value.
+  /// Edit a local copy and publish it when the closure returns.
+  /// Reading ``current`` inside the closure returns the last committed value.
   public func mutate(
     _ cb: @escaping (_ value: inout T) -> Void,
     notifyObservers: Bool = true,

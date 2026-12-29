@@ -1,75 +1,44 @@
-# Streaming Values
+# Streaming values
 
-Learn how to work with AsyncObservable's streaming capabilities.
+A new stream queues the current value immediately, even if you don't iterate until later.
 
 ## Overview
 
-One of ``AsyncObservable``'s key features is its ability to provide an async stream of values. This allows you to observe value changes over time using Swift's modern concurrency system.
+### Register before the first change
 
-## Basic Streaming
-
-Every ``AsyncObservable`` instance provides a ``AsyncObservable/stream`` property that returns a ``StreamOf`` instance for asynchronous iteration:
+Try this inside an async function that imports `AsyncObservable`.
 
 ```swift
 let counter = AsyncObservable(0)
 let updates = counter.stream
+counter.update(1)
+counter.update(2)
 
-Task {
-    for await value in updates {
-        print("Counter: \(value)")
-    }
+for await count in updates.prefix(3) {
+  print(count) // 0, 1, 2
 }
-
-// Somewhere else in your code
-counter.update(1) // Prints "Counter: 1"
-counter.update(2) // Prints "Counter: 2"
 ```
 
-The stream registers when you access it. Each reader gets the current value followed by published updates, subject to its buffering policy.
+Get a new stream for each reader. If you read `counter.stream` inside a new task instead, registration waits for that task to run. A fast producer could already have published both changes.
 
-## Stream Lifecycle
+### Set a limit
 
-Create a new stream for each reader. Leaving the loop releases its iterator when the last copy goes away. A buffered stream may still have queued values. Cancel the task when its owner finishes. Releasing the source alone does not guarantee that a waiting reader wakes.
+By default a stream buffers every published update after registration, including repeats. A slow reader can use unbounded memory. For a display, `AsyncObservable(0, bufferingPolicy: .bufferingNewest(1))` keeps only the newest pending value. A full bounded buffer can discard values silently.
 
-## Stream Cancellation
+### Stop reading
 
-Cancelling the task can still leave buffered values to process. Check cancellation before side effects.
+Cancel the task when its owner finishes. Releasing the source alone may leave a waiting reader suspended. A cancelled task can still receive buffered values, so check for cancellation before side effects.
 
 ```swift
-let counter = AsyncObservable(0)
+let readings = counter.stream
 let task = Task {
-    for await value in counter.stream {
-        guard !Task.isCancelled else { return }
-        print(value)
-    }
+  for await reading in readings {
+    guard !Task.isCancelled else { return }
+    print(reading)
+  }
 }
-
-// Later, when you want to stop observing
+// When the owner finishes
 task.cancel()
 ```
 
-## Buffering Behavior
-
-By default, streams use an `.unbounded` buffering policy, which means they will "collect" all values as they are emitted, even if you haven't started iterating yet:
-
-```swift
-let counter = AsyncObservable(0)
-let stream = counter.stream // Already buffering the initial value (0)
-
-counter.update(1) // Buffered
-counter.update(2) // Buffered
-counter.update(3) // Buffered
-
-Task {
-    for await value in stream {
-        print(value) // Prints: 0, 1, 2, 3, ...
-    }
-}
-```
-
-You can control this behavior by specifying a different buffering policy:
-
-```swift
-// Only buffer the most recent value
-let counter = AsyncObservable(0, bufferingPolicy: .bufferingNewest(1))
-```
+An iterator releases its registration when its last copy goes away. A stream discarded without an iterator also releases its registration and buffered values.

@@ -1,30 +1,25 @@
 # ``AsyncObservableUserDefaults``
 
-A Swift package for persisting observable values in UserDefaults.
+Keep a preference between launches and follow updates while the app runs.
 
 ## Overview
 
-AsyncObservableUserDefaults extends the functionality of AsyncObservable by providing automatic persistence of observable values to and from UserDefaults.
+Link both products. The initializer reads JSON from UserDefaults once. Reading `current` returns the in-memory value. Changes made by another writer won't appear automatically.
 
 ```swift
+import AsyncObservable
 import AsyncObservableUserDefaults
 
-// Create a persisted observable with a key and initial value
-let settings = AsyncObservableUserDefaults(key: "app.settings", initialValue: AppSettings.default)
-
-// Read the current value (loads from UserDefaults)
-let currentSettings = settings.current
-
-// Update the value (automatically persists to UserDefaults)
-settings.update(AppSettings(theme: .dark, notifications: true))
+let metric = AsyncObservableUserDefaults(key: "usesMetric", initialValue: true)
+metric.update(false)
+print(metric.current) // false
 ```
+
+If saved data no longer decodes, the next successful edit can overwrite it. Read <doc:UsingUserDefaults> before changing a saved type.
 
 ## Topics
 
-### Getting Started
+### Setup and storage
 
 - <doc:UsingUserDefaults>
-
-### Main API
-
 - ``AsyncObservableUserDefaults/AsyncObservableUserDefaults``

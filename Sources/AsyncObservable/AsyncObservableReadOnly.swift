@@ -1,48 +1,41 @@
 import Dispatch
 import Foundation
 
-/// A protocol representing the read-only interface of an `AsyncObservable`.
-/// This allows for providing read-only access to an observable state without
-/// exposing methods that can modify the state.
+/// Read an observable and follow its updates without exposing the owner's write methods.
 @available(iOS 17.0, macOS 14.0, tvOS 17.0, watchOS 10.0, *)
 public protocol AsyncObservableReadOnly<T>: Sendable {
   /// The type of value being observed.
   associatedtype T: Sendable
 
-  /// The current value accessible from the MainActor.
-  /// This is a convenience property that provides direct access to the observable value.
+  /// Read this in a SwiftUI view body to track changes on the main actor.
   @MainActor
   var observable: T { get }
 
-  /// An async stream of values that can be used with Swift concurrency.
-  /// This property provides a convenient way to access the value stream.
+  /// Register for the current value and published updates, subject to buffering.
   var stream: StreamOf<T> { get }
 
-  /// The current value managed by this instance.
+  /// The original name for `current`.
   var raw: T { get }
   /// A synchronous snapshot of the current value, also available as `raw`.
   var current: T { get }
 }
 
-/// A protocol representing the read-only interface of an `AsyncObservable`.
-/// This allows for providing read-only access to an observable state without
-/// exposing methods that can modify the state.
+/// Read an optional value and follow non-nil updates without exposing the owner's write methods.
+/// A reset to nil affects `current` and `observable` but skips the stream.
 @available(iOS 17.0, macOS 14.0, tvOS 17.0, watchOS 10.0, *)
 public protocol AsyncObservableUnwrappedStreamReadOnly<T>: Sendable {
 
   /// The type of value being observed.
   associatedtype T: Sendable
 
-  /// The current value accessible from the MainActor.
-  /// This is a convenience property that provides direct access to the observable value.
+  /// Read this in a SwiftUI view body to track changes on the main actor.
   @MainActor
   var observable: T? { get }
 
-  /// An async stream of values that can be used with Swift concurrency.
-  /// This property provides a convenient way to access the value stream.
+  /// Register for non-nil values only, subject to buffering.
   var stream: StreamOf<T> { get }
 
-  /// The current value managed by this instance.
+  /// The original name for `current`.
   var raw: T? { get }
   /// A synchronous snapshot of the current value, also available as `raw`.
   var current: T? { get }

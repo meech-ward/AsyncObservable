@@ -1,45 +1,36 @@
-# Working with Optional Values
+# Working with optional values
 
-Learn how to work with optional values and unwrapped streams in AsyncObservable.
+Does a reader need to know when the value disappears?
 
 ## Overview
 
-``AsyncObservable`` provides specialized support for working with optional values, allowing you to stream only non-nil values when desired.
+### Include a reset
 
-
-## AsyncObservableUnwrapped
-
-For a more streamlined approach when working exclusively with optional types, you can use ``AsyncObservableUnwrapped``:
+Use an optional payload when clearing the value matters. A reader of account state needs to hear about sign-out. Inside an async function that imports `AsyncObservable`, try the following.
 
 ```swift
-let userData = AsyncObservableUnwrapped<User>(nil)
+let account = AsyncObservable<String?>(nil)
+let sessions = account.stream
+account.update("Ana")
+account.update(nil)
 
-// Access to the optional value
-userData.current // nil
-userData.observable // nil (SwiftUI compatible property)
-
-// Register before starting the task so the next update is buffered.
-let users = userData.stream
-Task {
-    for await user in users {
-        // Here, user is of type User (not User?), so no unwrapping needed
-        print("User logged in: \(user.name)")
-    }
+for await name in sessions.prefix(3) {
+  print(name ?? "Signed out") // Signed out, Ana, Signed out
 }
-
-// Later, update with an actual user
-userData.update(User(name: "John"))
-// The stream above will emit this user
-
-// Clear the value
-userData.update(nil)
-// The stream won't emit for this update
 ```
 
-## Use Cases
+### Ignore a reset
 
-Unwrapped streams are particularly useful for:
+Use ``AsyncObservableUnwrapped`` when only the next non-nil value matters. The stream skips nil, including an initial nil. Both `current` and `observable` still show the reset.
 
-- Network requests that may return nil or fail
-- User authentication state where you only want to react to successful logins
-- Resource loading where you want to process a resource only when it's available
+```swift
+let scanner = AsyncObservableUnwrapped<String>(nil)
+let codes = scanner.stream
+scanner.update("B42")
+scanner.update(nil)
+
+for await code in codes.prefix(1) {
+  print(code) // B42
+}
+print(scanner.current == nil) // true
+```

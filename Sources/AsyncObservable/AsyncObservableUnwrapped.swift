@@ -1,31 +1,9 @@
 import Foundation
 
-/// A specialized version of the `AsyncObservable` class that manages an optional value
-/// but provides a stream of non-optional values.
+/// Share an optional value and deliver only non-nil values to stream readers.
 ///
-/// `AsyncObservableUnwrapped` is designed for scenarios where you need to work
-/// with an optional state but only want to observe non-nil values through the stream .
-/// The stream will only emit values when the underlying optional contains a value.
-///
-/// Example usage:
-/// ```swift
-/// // Create an observable with initial value
-/// let nameObservable = AsyncObservableUnwrapped<String>(nil)
-///
-/// // Only non-nil values will be emitted to this stream
-/// Task {
-///     for await name in nameObservable.stream {
-///         // This will only execute when name is non-nil
-///         print("Name updated to: \(name)")
-///     }
-/// }
-///
-/// // Update with a value
-/// nameObservable.update("John")  // Stream will emit "John"
-///
-/// // Update with nil
-/// nameObservable.update(nil)     // Stream will not emit, but the current and observable will be updated
-/// ```
+/// A reset to nil still affects `current` and `observable`. If a stream reader
+/// needs to see resets, use `AsyncObservable<T?>` instead.
 @available(iOS 17.0, macOS 14.0, tvOS 17.0, watchOS 10.0, *)
 open class AsyncObservableUnwrapped<T: Sendable>: AsyncObservableBase<T?>, AsyncObservableUnwrappedStreamReadOnly, @unchecked Sendable {
 
@@ -69,11 +47,8 @@ open class AsyncObservableUnwrapped<T: Sendable>: AsyncObservableBase<T?>, Async
     }
   }
 
-  /// Creates an AsyncStream that will receive all non-nil value updates.
-  /// The stream immediately yields the current value if non-nil and then yields all
-  /// subsequent non-nil updates.
-  ///
-  /// - Returns: A StreamOf<T> instance that can be used with async/await code
+  /// Register a new reader. The initial value and later updates skip nil.
+  /// Delivery is subject to the configured buffering policy.
   public func streamOf() -> StreamOf<T> {
     let id = UUID()
     let bufferingPolicy: AsyncStream<T>.Continuation.BufferingPolicy =
@@ -101,19 +76,8 @@ open class AsyncObservableUnwrapped<T: Sendable>: AsyncObservableBase<T?>, Async
     )
   }
 
-  /// An async stream of non-nil values that can be used with Swift concurrency.
-  /// This property provides a convenient way to observe only the non-nil values
-  /// of the underlying optional state.
-  ///
-  /// Example:
-  /// ```swift
-  /// Task {
-  ///     for await value in unwrappedObservable.stream {
-  ///         // This will only execute for non-nil values
-  ///         print("Received non-nil value: \(value)")
-  ///     }
-  /// }
-  /// ```
+  /// A new stream of non-nil values. Use a separate stream for each reader.
+  /// A reader won't hear about resets to nil.
   open var stream: StreamOf<T> {
     streamOf()
   }

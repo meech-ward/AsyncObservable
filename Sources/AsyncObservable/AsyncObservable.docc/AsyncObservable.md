@@ -1,50 +1,35 @@
 # ``AsyncObservable``
 
-A Swift package for observable state management with Swift Concurrency support.
+Share state that a SwiftUI view can show and any task can follow.
 
 ## Overview
 
-AsyncObservable provides a thread-safe property that can be observed using either async streams or @Observable, with key capabilities including thread safety, async stream support, @Observable integration, cross-actor communication, and optional unwrapping features.
+Read `current` once, use `observable` in a view, or follow a separate `stream` in each task. The stream registers as soon as you access it.
 
 ```swift
-let counter = AsyncObservable(0)
+import AsyncObservable
 
-// Read the current value
-print(counter.current) // 0
+let received = AsyncObservable(0)
+let updates = received.stream
+received.update { $0 + 512 }
 
-// Update the value
-counter.update(42)
-
-// Observe via async stream
-Task {
-    for await value in counter.stream {
-        print("Counter changed to: \(value)")
-    }
+for await count in updates.prefix(2) {
+  print(count) // 0, 512
 }
-
-// Use with SwiftUI
-Text("\(counter.observable)")
 ```
+
+To keep a value between launches, add the `AsyncObservableUserDefaults` product from this package.
 
 ## Topics
 
-### Getting Started
+### Read and write state
 
 - <doc:GettingStarted>
-
-### Core Concepts
-
 - <doc:CoreConcepts>
 - <doc:StreamingValues>
-
-### Special Types
-
 - <doc:UnwrappedValues>
-- <doc:UserDefaults>
-
-### Articles
-
 - <doc:UseCases>
+- <doc:UserDefaults>
 
 ### Main API
 
@@ -52,4 +37,5 @@ Text("\(counter.observable)")
 - ``AsyncObservableBase``
 - ``AsyncObservableReadOnly``
 - ``AsyncObservableUnwrapped``
+- ``AsyncObservableUnwrappedStreamReadOnly``
 - ``StreamOf``
