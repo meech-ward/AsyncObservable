@@ -4,7 +4,7 @@ Share state from an actor. SwiftUI can show it, any task can follow it, and only
 
 You can't put `@Observable` on an actor. With AsyncObservable the actor publishes a value once, and readers can get it immediately without waiting for the actor. There's no second copy to keep in sync for the UI.
 
-**2.x requires Swift 6.4.** If you use 0.4.1 or 1.x, [check the stream and storage changes](MIGRATION.md) first. For the old API or iOS 17, use [1.x](https://github.com/meech-ward/AsyncObservable/tree/release/1.x). If you use AsyncCoreBluetooth, choose the same major version for both packages.
+**[Install 2.x](#install)** with Swift 6.4. If you use 0.4.1 or 1.x, [check the stream and storage changes](MIGRATION.md) first. For `AsyncObservableUserDefaults`, the old API or iOS 17, use [1.x](https://github.com/meech-ward/AsyncObservable/tree/release/1.x).
 
 ## Share a value
 
@@ -54,7 +54,7 @@ The thermometer reports 21, 21, then 22. A display that catches up later can sho
 
 Use [AsyncObservable](State.md) for the display and [AsyncEvents](Events.md) for the recorder. They're independent products in this package. If you just need the result of a command, return it.
 
-Here's the same actor with a recorder and the optional [Macros trait](#install) enabled. The macros create the private writers. You decide when to send and finish.
+Here's the same actor with a recorder and the optional [Macros trait](#optional-macros) enabled. The macros create the private writers. You decide when to send and finish.
 
 ~~~swift
 import AsyncObservable
@@ -103,9 +103,33 @@ The display samples state when the loop first asks. The recorder subscribes **du
 
 ## Install
 
-In Xcode, add [AsyncObservable](https://github.com/meech-ward/AsyncObservable.git) from 2.0.0 up to the next major version. Link the products you use. For `@StateFeed` or `@Events`, enable `Macros` in the project's **Package Dependencies** view. If Xcode asks you to enable the compiler plug-in, review [its source](Sources/AsyncObservableMacros/) at the resolved revision first.
+Choose a version starting at `2.0.0`. The `main` branch still has the old API.
 
-In SwiftPM, add the package to `dependencies`. Include `traits: ["Macros"]` only if you want the macros. Specifying traits needs a manifest with Swift tools 6.1 or newer.
+- `AsyncObservable` gives you `Writer` and `Feed` for state, like the current temperature.
+- `AsyncEvents` gives you `EventSource` for events, like individual sensor readings.
+
+If you only use AsyncCoreBluetooth, it already brings in this package. If you add both packages directly, keep their major versions the same.
+
+**Xcode** — Add `https://github.com/meech-ward/AsyncObservable.git`, choose **Up to Next Major Version** from `2.0.0` and link the products you use.
+
+**SwiftPM** — Add this to your package’s `dependencies`.
+
+~~~swift
+.package(url: "https://github.com/meech-ward/AsyncObservable.git", from: "2.0.0")
+~~~
+
+In your target’s `dependencies`, include the line for each module you import.
+
+~~~swift
+.product(name: "AsyncObservable", package: "AsyncObservable"),
+.product(name: "AsyncEvents", package: "AsyncObservable"),
+~~~
+
+### Optional macros
+
+For `@StateFeed` or `@Events`, enable `Macros` in Xcode’s **Package Dependencies** view. If Xcode asks you to enable the compiler plug-in, review [its source](Sources/AsyncObservableMacros/) at the resolved revision first.
+
+In SwiftPM, replace the `.package` line above with this one. Specifying traits needs a manifest with Swift tools 6.1 or newer.
 
 ~~~swift
 .package(
@@ -113,13 +137,6 @@ In SwiftPM, add the package to `dependencies`. Include `traits: ["Macros"]` only
   from: "2.0.0",
   traits: ["Macros"]
 )
-~~~
-
-Choose the products in your target’s dependencies.
-
-~~~swift
-.product(name: "AsyncObservable", package: "AsyncObservable"),
-.product(name: "AsyncEvents", package: "AsyncObservable"),
 ~~~
 
 For a local checkout beside your package, use `.package(path: "../AsyncObservable", traits: ["Macros"])`. SwiftPM combines trait selections across dependencies. Enabling these macros brings a compiler plug-in built with SwiftSyntax 604.x into clients' builds. The plain products have no external runtime dependencies.
