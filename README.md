@@ -1,7 +1,5 @@
 # AsyncObservable and AsyncEvents
 
-**Release candidate** · The versioned installation instructions below apply after 2.0.0 ships. To evaluate this branch now, clone it and use the local package.
-
 Share state from an actor. SwiftUI can show it, any task can follow it, and only the owner can change it.
 
 You can't put `@Observable` on an actor. With AsyncObservable the actor publishes a value once, and readers can get it immediately without waiting for the actor. There's no second copy to keep in sync for the UI.
