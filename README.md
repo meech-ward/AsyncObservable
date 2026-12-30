@@ -1,7 +1,5 @@
 # AsyncObservable 1.x
 
-**Release candidate** · The versioned installation instructions below apply after 1.0.0 ships. To evaluate this branch now, clone it and use the local package.
-
 Share state from an actor. A SwiftUI view can read it immediately and a task can follow the same updates in a loop.
 
 **Already using 0.4.1?** Version 1.x keeps your API and saved JSON format. [See what changed](CHANGELOG.md). For a new project on Swift 6.4, consider [2.x](https://github.com/meech-ward/AsyncObservable/tree/release/2.x). It separates state from events and leaves persistence to your app. If you also use AsyncCoreBluetooth, keep both packages on the same major version.
